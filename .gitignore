@@ -1,0 +1,10 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local scratch / unrelated files
+OFFICIAL TEXTBOOK*
+*.pdf
+*.tmp
+.env
+.env.*

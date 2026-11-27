@@ -1,0 +1,14 @@
+[Unit]
+Description=T3 Code Local HTTP Quota Bridge (Antigravity & Z.AI)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/bin/t3-quota-bridge.py
+Restart=on-failure
+RestartSec=5
+Environment=T3_QUOTA_BRIDGE_HOST=127.0.0.1
+Environment=T3_QUOTA_BRIDGE_PORT=3774
+
+[Install]
+WantedBy=default.target
