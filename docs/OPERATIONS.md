@@ -14,10 +14,10 @@ Operational procedures for maintaining, deploying, verifying, and troubleshootin
   - Default Docker seccomp + AppArmor isolation preserved; `T3CODE_SERVER_BROWSER_SANDBOX=0` + Chromium Debian runtime libs/fonts installed in `start.sh` so remote browser tabs and HTML previews work without host changes or weakening container security
   - `restart: unless-stopped`, `stop_grace_period: 45s`
   - `working_dir: /workspace`
-- **Pinned CLIs (persisted in `/root/.t3/npm-global`, verified on boot):**
-  - `t3@0.1.13`
-  - `@opencode/cli@2.4.2` (legacy `opencode-ai` 1.x is automatically purged if present)
-  - `@openai/codex@0.172.0`
+- **CLIs (persisted in `/root/.t3/npm-global`, verified on boot):**
+  - `t3` via `T3_VERSION`
+  - `@opencode/cli` via `OPENCODE_VERSION` (replaces the legacy `opencode-ai` package)
+  - `@openai/codex` via `CODEX_VERSION`
 - **Coolify Service Environment Variables (secrets injected at runtime, never stored in repo files):**
   - `COOLIFY_MCP_TOKEN` — Bearer token for `https://coolify.schuelken.uk/mcp` (Antigravity & Codex)
   - `CLOUDBRIDGE_PLAY_MCP_TOKEN` — Bearer token for `https://play-mcp.schuelken.uk/mcp` (Antigravity & Codex)
@@ -50,6 +50,12 @@ Operational procedures for maintaining, deploying, verifying, and troubleshootin
    - Pass the contents of `/tmp/opencode/compose.b64` as `docker_compose_raw` (base64-encoded Compose) via the Coolify MCP `manage_service` tool (or Coolify UI) for service `5oiiim3hqxuahfgppm2me4c3`.
    - Trigger an instant deploy / restart (`deploy` or `control` in Coolify MCP) and monitor the deployment until `finished`.
 
+### Upgrade the CLIs
+
+By default, each boot resolves the npm `latest` tag for T3, OpenCode, and Codex. The script reuses a matching install and installs a different version only when needed. If npm cannot resolve the tag, the script uses a working installed version when one is available.
+
+To pin or roll back one CLI, set its version variable in the Coolify service environment to an exact npm version without the `v` prefix. Redeploy with the existing `t3-home` volume and check the `versions:` line in the boot log. An empty value or `latest` resumes tracking the tag.
+
 ---
 
 ## Verification Checklist
@@ -67,7 +73,7 @@ After any deploy or restart:
    ```
    - Expected: `200` (reported verified on 2026-11-18).
 3. **Expected boot-log lines (`get_logs`):**
-   - CLI version check:
+   - CLI version check, with example versions:
      ```text
      versions: t3=t3 v0.1.13 (/root/.t3/npm-global/bin/t3) opencode=opencode v2.4.2 (/root/.t3/npm-global/bin/opencode) codex=codex-cli 0.172.0 (/root/.t3/npm-global/bin/codex)
      ```
@@ -125,7 +131,7 @@ Every component of the Coolify deployment is engineered to survive `docker compo
 | Component | How It Survives Rebuilds & Image Pulls |
 | --- | --- |
 | **Container entrypoint (`start.sh`) & quota bridge (`quota-bridge.py`)** | Gzip+base64 embedded directly in `coolify/docker-compose.yml` `command:` (pushed to Coolify `docker_compose_raw`). No external host bind-mounts required. |
-| **Pinned CLIs (`t3@0.1.13`, `@opencode/cli@2.4.2`, `@openai/codex@0.172.0`)** | Persisted in named volume `t3-home:/root/.t3/npm-global` **and** version-checked/reinstalled on every boot; legacy `opencode-ai` 1.x is auto-purged if detected. |
+| **T3, OpenCode, and Codex CLIs** | Installed under `/root/.t3/npm-global` on the `t3-home` volume. Boot checks the installed versions against npm's `latest` tags or the configured exact versions. |
 | **OS packages, Chromium libs/fonts & `systemd-inhibit` shim** | Installed automatically by `start.sh` on every fresh container boot before `t3 serve` starts (`ripgrep`, `jq`, `gh`, `libnss3`, `libgbm1`, `fonts-liberation`, etc. + `/usr/local/bin/systemd-inhibit`). |
 | **Remote browser tabs & HTML previews** | `T3CODE_SERVER_BROWSER_SANDBOX=0` is set in Compose env while preserving default Docker seccomp + AppArmor; `chrome-headless-shell` lives on `t3-home:/root/.t3/tools/`. |
 | **Provider MCP configs & secrets** | Rendered fresh on every boot from Coolify service env vars (`COOLIFY_MCP_TOKEN`, `CLOUDBRIDGE_PLAY_MCP_TOKEN`, `RUNFLOW_MCP_TOKEN`, stored in Coolify DB with `redact_all_env_values_in_logs: true`). |

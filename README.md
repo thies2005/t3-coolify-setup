@@ -27,7 +27,7 @@ T3 Code uses a **single primary 24/7 server** as the source of truth for threads
 |   opencode-config:/root/.config/opencode                              |
 |                                                                       |
 | Boot (coolify/start.sh):                                              |
-|   - Pinned CLIs: t3@0.1.13, @opencode/cli@2.4.2, @openai/codex@0.172.0|
+|   - CLIs: t3, @opencode/cli, @openai/codex track npm latest by default |
 |   - Renders provider configs from Coolify env vars -> /root/.t3/seed/ |
 |   - Non-destructively merges linkedEnvironmentsEnabled=true           |
 |   - Revokes stale pairing tokens; diverts secrets -> last-pairing.txt |

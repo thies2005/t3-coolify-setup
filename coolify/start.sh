@@ -39,35 +39,74 @@ fi
 if gh auth status >/dev/null 2>&1; then
   gh auth setup-git >/dev/null 2>&1 || true
 fi
-T3_VERSION="0.1.13"
-OPENCODE_VERSION="2.4.2"
-CODEX_VERSION="0.172.0"
-if [ "$(t3 --version 2>/dev/null || true)" != "t3 v${T3_VERSION}" ]; then
-  rm -f /root/.t3/npm-global/bin/t3
-  rm -rf /root/.t3/npm-global/lib/node_modules/.t3-*
-  npm install -g --no-audit --no-fund "t3@${T3_VERSION}"
-fi
-opencode_ver=$(opencode --version 2>/dev/null || true)
-if [[ ! "$opencode_ver" =~ ^(opencode[[:space:]]+v)?2\.4\.2$ ]] || [ -d /root/.t3/npm-global/lib/node_modules/opencode-ai ]; then
-  rm -f /root/.t3/npm-global/bin/opencode /root/.t3/npm-global/bin/opencode2
-  rm -rf /root/.t3/npm-global/lib/node_modules/opencode-ai /root/.t3/npm-global/lib/node_modules/.opencode-ai-* /root/.t3/npm-global/lib/node_modules/@opencode/.cli-*
-  npm install -g --no-audit --no-fund "@opencode/cli@${OPENCODE_VERSION}"
-fi
-codex_ver=$(codex --version 2>/dev/null || true)
-if [[ ! "$codex_ver" =~ (^|[[:space:]])0\.172\.0([[:space:]]|$) ]]; then
-  rm -f /root/.t3/npm-global/bin/codex
-  rm -rf /root/.t3/npm-global/lib/node_modules/@openai/.codex-*
-  npm install -g --no-audit --no-fund "@openai/codex@${CODEX_VERSION}"
-fi
+version_pattern='^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$'
+
+installed_cli_version() {
+  local version
+  version=$("$NPM_CONFIG_PREFIX/bin/$1" --version 2>/dev/null) || return 1
+  case "$1" in
+    t3) version="${version#t3 v}" ;;
+    opencode) version="${version#opencode v}" ;;
+    codex) version="${version#codex-cli }" ;;
+  esac
+  [[ "$version" =~ $version_pattern ]] || return 1
+  printf '%s\n' "$version"
+}
+
+ensure_cli() {
+  local cli="$1" package="$2" requested="$3"
+  local target="$requested" installed module_path
+  module_path="$NPM_CONFIG_PREFIX/lib/node_modules/$package"
+  installed=$(installed_cli_version "$cli" || true)
+
+  if [[ "$requested" == latest ]]; then
+    if ! target=$(npm view --prefer-online --fetch-retries=0 --fetch-timeout=10000 "$package@latest" version) ||
+       [[ ! "$target" =~ $version_pattern ]]; then
+      if [[ -n "$installed" ]]; then
+        echo "Could not resolve $package@latest. Using installed $installed." >&2
+        return 0
+      fi
+      echo "Could not resolve $package@latest and no working $cli is installed." >&2
+      return 1
+    fi
+  elif [[ ! "$target" =~ $version_pattern ]]; then
+    echo "Invalid version for $package. Specify latest or an exact npm version." >&2
+    return 1
+  fi
+
+  # Remove the legacy package that shares OpenCode's executable names.
+  if [[ "$cli" == opencode && -d "$NPM_CONFIG_PREFIX/lib/node_modules/opencode-ai" ]]; then
+    rm -f "$NPM_CONFIG_PREFIX/bin/opencode" "$NPM_CONFIG_PREFIX/bin/opencode2"
+    rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/opencode-ai" "$NPM_CONFIG_PREFIX/lib/node_modules/".opencode-ai-*
+    installed=""
+  fi
+  [[ "$installed" != "$target" ]] || return 0
+
+  if [[ -z "$installed" ]]; then
+    rm -f "$NPM_CONFIG_PREFIX/bin/$cli"
+  fi
+  rm -rf "${module_path%/*}/.${module_path##*/}-"*
+  echo "Installing $package@$target"
+  if npm install -g --no-audit --no-fund "$package@$target" &&
+     [[ "$(installed_cli_version "$cli" || true)" == "$target" ]]; then
+    return 0
+  fi
+  if [[ "$requested" == latest && -n "$installed" && "$(installed_cli_version "$cli" || true)" == "$installed" ]]; then
+    echo "Could not upgrade $package to $target. Using installed $installed." >&2
+    return 0
+  fi
+  echo "Could not install and verify $package@$target." >&2
+  return 1
+}
+
+ensure_cli t3 t3 "${T3_VERSION:-latest}"
+ensure_cli opencode @opencode/cli "${OPENCODE_VERSION:-latest}"
+ensure_cli codex @openai/codex "${CODEX_VERSION:-latest}"
 hash -r
-t3_now=$(t3 --version 2>/dev/null || echo err)
-opencode_now=$(opencode --version 2>/dev/null || echo err)
-codex_now=$(codex --version 2>/dev/null || echo err)
+t3_now=$(t3 --version)
+opencode_now=$(opencode --version)
+codex_now=$(codex --version)
 echo "versions: t3=${t3_now} ($(command -v t3 || echo missing)) opencode=${opencode_now} ($(command -v opencode || echo missing)) codex=${codex_now} ($(command -v codex || echo missing))"
-if [ "$t3_now" != "t3 v${T3_VERSION}" ] || [[ ! "$opencode_now" =~ ^(opencode[[:space:]]+v)?2\.4\.2$ ]] || [[ ! "$codex_now" =~ (^|[[:space:]])0\.172\.0([[:space:]]|$) ]]; then
-  echo "CLI VERSION VERIFICATION FAILED!" >&2
-  exit 1
-fi
 # ---- Seed / sync (non-fatal: every step is guarded) ----
 SEED_DIR=/root/.t3/seed
 # ---- EMBEDDED SEED (source of truth: this repo; rewritten each boot; tokens injected from env) ----
